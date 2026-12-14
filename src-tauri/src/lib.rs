@@ -1,18 +1,118 @@
 pub mod contract;
 pub mod hook;
 pub mod ipc;
+pub mod server;
 
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, State};
+
+use crate::contract::UserAction;
+use crate::ipc::ipc_file_path;
+use crate::server::{start_ipc_server, CardView, PopState, UiNotifier};
+
+struct ManagedState(Arc<Mutex<PopState>>);
+
+struct TauriUiNotifier {
+    app: AppHandle,
+}
+
+impl UiNotifier for TauriUiNotifier {
+    fn on_cards_changed(&self, cards: Vec<CardView>) {
+        let _ = self.app.emit("cards-updated", &cards);
+        if let Some(window) = self.app.get_webview_window("main") {
+            if cards.is_empty() {
+                let _ = window.hide();
+            } else {
+                position_bottom_right(&window);
+                let _ = window.show();
+            }
+        }
+    }
+}
+
+fn position_bottom_right(window: &tauri::WebviewWindow) {
+    if let Ok(Some(monitor)) = window.primary_monitor()
+        && let Ok(outer) = window.outer_size()
+    {
+        let area = monitor.work_area();
+        let margin = 16_i32;
+        let x = area.position.x + (area.size.width as i32) - (outer.width as i32) - margin;
+        let y = area.position.y + (area.size.height as i32) - (outer.height as i32) - margin;
+        let _ = window.set_position(PhysicalPosition::new(x.max(area.position.x), y.max(area.position.y)));
+    }
+}
+
 #[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
+fn get_cards(state: State<'_, ManagedState>) -> Vec<CardView> {
+    state.0.lock().unwrap().cards()
+}
+
+#[tauri::command]
+fn resolve_approval(
+    app: AppHandle,
+    state: State<'_, ManagedState>,
+    request_id: String,
+    action: UserAction,
+) {
+    let snapshot = {
+        let mut guard = state.0.lock().unwrap();
+        guard.resolve_approval(&request_id, action);
+        guard.cards()
+    };
+    let _ = app.emit("cards-updated", &snapshot);
+    if snapshot.is_empty()
+        && let Some(window) = app.get_webview_window("main")
+    {
+        let _ = window.hide();
+    }
+}
+
+#[tauri::command]
+fn dismiss_completion(app: AppHandle, state: State<'_, ManagedState>, request_id: String) {
+    let snapshot = {
+        let mut guard = state.0.lock().unwrap();
+        guard.remove_card(&request_id);
+        guard.cards()
+    };
+    let _ = app.emit("cards-updated", &snapshot);
+    if snapshot.is_empty()
+        && let Some(window) = app.get_webview_window("main")
+    {
+        let _ = window.hide();
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let pop_state = Arc::new(Mutex::new(PopState::new(ipc_file_path())));
+    let cleanup_state = Arc::clone(&pop_state);
+
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .manage(ManagedState(Arc::clone(&pop_state)))
+        .invoke_handler(tauri::generate_handler![
+            get_cards,
+            resolve_approval,
+            dismiss_completion
+        ])
+        .setup(move |app| {
+            let notifier = Arc::new(TauriUiNotifier {
+                app: app.handle().clone(),
+            });
+            start_ipc_server(Arc::clone(&pop_state), notifier)
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_focusable(false);
+                let _ = window.hide();
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    app.run(move |_app_handle, event| {
+        if let RunEvent::Exit = event {
+            cleanup_state.lock().unwrap().cleanup_ipc_file();
+        }
+    });
 }
