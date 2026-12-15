@@ -9,6 +9,7 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::contract::UserAction;
+use crate::focus::{resolve_window_target, WindowTarget};
 use crate::ipc::{
     bind_localhost_listener, generate_token, ipc_file_path, write_endpoint_file, IpcEndpoint,
     IpcRequest, IpcServerMessage, ToolContext,
@@ -49,6 +50,7 @@ impl CardView {
 
 struct PendingApproval {
     sender: SyncSender<UserAction>,
+    target: Option<WindowTarget>,
 }
 
 /// Shared state for all active approval and completion cards.
@@ -75,14 +77,26 @@ impl PopState {
         self.cards.is_empty()
     }
 
-    fn insert_approval(&mut self, card: CardView, sender: SyncSender<UserAction>) {
+    fn insert_approval(
+        &mut self,
+        card: CardView,
+        sender: SyncSender<UserAction>,
+        target: Option<WindowTarget>,
+    ) {
         let id = card.request_id().to_string();
-        self.pending.insert(id, PendingApproval { sender });
+        self.pending.insert(id, PendingApproval { sender, target });
         self.cards.push(card);
     }
 
     fn insert_completion(&mut self, card: CardView) {
         self.cards.push(card);
+    }
+
+    /// Take the window target for a pending approval (before resolving).
+    pub fn take_window_target(&mut self, request_id: &str) -> Option<WindowTarget> {
+        self.pending
+            .get_mut(request_id)
+            .and_then(|entry| entry.target.take())
     }
 
     /// Resolve a pending approval at most once and remove its card.
@@ -204,12 +218,15 @@ fn handle_client(
             request_id,
             conversation_id,
             cwd,
+            workspace_paths,
             model_name,
             tool_name,
             context,
+            origin,
             ..
         } => {
             let (tx, rx) = mpsc::sync_channel::<UserAction>(1);
+            let target = resolve_window_target(&origin, &cwd, &workspace_paths);
             let card = CardView::Approval {
                 request_id: request_id.clone(),
                 conversation_id,
@@ -218,13 +235,12 @@ fn handle_client(
                 context,
                 model_name,
                 created_at_ms: now_ms(),
-                // Phase 4 will enable this only when the originating window is positively identified.
-                can_open_terminal: false,
+                can_open_terminal: target.is_some(),
             };
 
             let snapshot = {
                 let mut guard = state.lock().unwrap();
-                guard.insert_approval(card, tx);
+                guard.insert_approval(card, tx, target);
                 guard.cards()
             };
             notifier.on_cards_changed(snapshot);

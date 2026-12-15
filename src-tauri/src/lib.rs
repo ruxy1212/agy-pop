@@ -1,4 +1,5 @@
 pub mod contract;
+pub mod focus;
 pub mod hook;
 pub mod ipc;
 pub mod server;
@@ -7,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, State};
 
 use crate::contract::UserAction;
+use crate::focus::focus_window;
 use crate::ipc::ipc_file_path;
 use crate::server::{start_ipc_server, CardView, PopState, UiNotifier};
 
@@ -54,6 +56,16 @@ fn resolve_approval(
     request_id: String,
     action: UserAction,
 ) {
+    let target = if action == UserAction::OpenTerminal {
+        state.0.lock().unwrap().take_window_target(&request_id)
+    } else {
+        None
+    };
+
+    if let Some(ref win) = target {
+        focus_window(win);
+    }
+
     let snapshot = {
         let mut guard = state.0.lock().unwrap();
         guard.resolve_approval(&request_id, action);
