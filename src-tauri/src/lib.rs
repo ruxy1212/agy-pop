@@ -1,6 +1,7 @@
 pub mod contract;
 pub mod focus;
 pub mod hook;
+pub mod hookcfg;
 pub mod ipc;
 pub mod server;
 
