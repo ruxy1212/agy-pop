@@ -9,7 +9,7 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::contract::UserAction;
-use crate::focus::{resolve_window_target, WindowTarget};
+use crate::focus::{is_window_foreground, resolve_window_target, WindowTarget};
 use crate::ipc::{
     bind_localhost_listener, generate_token, ipc_file_path, write_endpoint_file, IpcEndpoint,
     IpcRequest, IpcServerMessage, ToolContext,
@@ -58,6 +58,7 @@ pub struct PopState {
     cards: Vec<CardView>,
     pending: HashMap<String, PendingApproval>,
     ipc_path: PathBuf,
+    paused: bool,
 }
 
 impl PopState {
@@ -66,7 +67,16 @@ impl PopState {
             cards: Vec::new(),
             pending: HashMap::new(),
             ipc_path,
+            paused: false,
         }
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.paused
+    }
+
+    pub fn set_paused(&mut self, paused: bool) {
+        self.paused = paused;
     }
 
     pub fn cards(&self) -> Vec<CardView> {
@@ -225,8 +235,26 @@ fn handle_client(
             origin,
             ..
         } => {
+            let paused = state.lock().unwrap().is_paused();
+            let target = if paused {
+                None
+            } else {
+                resolve_window_target(&origin, &cwd, &workspace_paths)
+            };
+            let already_active = target.as_ref().is_some_and(is_window_foreground);
+
+            if paused || already_active {
+                let _ = write_server_msg(
+                    &stream,
+                    &IpcServerMessage::Decision {
+                        request_id,
+                        action: UserAction::Cancel,
+                    },
+                );
+                return;
+            }
+
             let (tx, rx) = mpsc::sync_channel::<UserAction>(1);
-            let target = resolve_window_target(&origin, &cwd, &workspace_paths);
             let card = CardView::Approval {
                 request_id: request_id.clone(),
                 conversation_id,
@@ -295,6 +323,9 @@ fn handle_client(
             termination_reason,
             ..
         } => {
+            if state.lock().unwrap().is_paused() {
+                return;
+            }
             let card = CardView::Completion {
                 request_id,
                 conversation_id,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import "./App.css";
@@ -38,6 +38,28 @@ type CardView =
 
 const APPROVE_COOLDOWN_MS = 600;
 
+const BG_THEMES = [
+  { hex: "#272E3C", name: "Slate Blue-Gray" },
+  { hex: "#1C1C1E", name: "Near Black" },
+  { hex: "#2C2C2E", name: "Dark Gray" },
+  { hex: "#000000", name: "Pure Black" },
+  { hex: "#16222E", name: "Dark Blue" },
+  { hex: "#14261C", name: "Dark Green" },
+  { hex: "#2A1730", name: "Dark Purple" },
+  { hex: "#2E1D14", name: "Dark Amber" },
+  { hex: "#0F2529", name: "Dark Teal" },
+];
+
+function formatTitle(raw: string): string {
+  return raw
+    .replace(/[-_]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(" ");
+}
+
 function projectLabel(cwd: string): string {
   const parts = cwd.replace(/\\/g, "/").split("/").filter(Boolean);
   return parts[parts.length - 1] || cwd || "session";
@@ -45,6 +67,50 @@ function projectLabel(cwd: string): string {
 
 function shortSession(id: string): string {
   return id ? id.slice(0, 8) : "unknown";
+}
+
+function playChime(kind: "approval" | "completion") {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const freqs = kind === "approval" ? [587.33, 783.99] : [523.25, 659.25, 783.99];
+
+    freqs.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, now + i * 0.08);
+      gain.gain.setValueAtTime(0.0001, now + i * 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.08, now + i * 0.08 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.08 + 0.22);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.08);
+      osc.stop(now + i * 0.08 + 0.24);
+    });
+  } catch {
+    // Ignore audio errors if blocked by WebView policy.
+  }
+}
+
+function SpeakerIcon({ muted }: { muted: boolean }) {
+  return muted ? (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+      <line x1="23" y1="9" x2="17" y2="15" />
+      <line x1="17" y1="9" x2="23" y2="15" />
+    </svg>
+  ) : (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+      <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+      <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+    </svg>
+  );
 }
 
 function ApprovalCard({
@@ -65,7 +131,7 @@ function ApprovalCard({
   return (
     <article className="card card--approval">
       <header className="card__header">
-        <span className="badge badge--approval">{card.tool_name}</span>
+        <span className="badge badge--approval">{formatTitle(card.tool_name)}</span>
         <span className="meta" title={card.cwd}>
           {projectLabel(card.cwd)} · {shortSession(card.conversation_id)}
         </span>
@@ -132,7 +198,7 @@ function ApprovalCard({
           onClick={() => onResolve(card.request_id, "cancel")}
           title="Dismiss popup and leave prompt in terminal"
         >
-          Cancel
+          Later
         </button>
       </footer>
     </article>
@@ -149,7 +215,7 @@ function CompletionCard({
   return (
     <article className="card card--completion">
       <header className="card__header">
-        <span className="badge badge--completion">Turn finished</span>
+        <span className="badge badge--completion">{formatTitle("Turn finished")}</span>
         <span className="meta" title={card.cwd}>
           {projectLabel(card.cwd)} · {shortSession(card.conversation_id)}
         </span>
@@ -173,16 +239,53 @@ function CompletionCard({
 
 export function App() {
   const [cards, setCards] = useState<CardView[]>([]);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
+    return localStorage.getItem("agy-pop:sound-enabled") !== "false";
+  });
+  const [themeIndex, setThemeIndex] = useState<number>(() => {
+    const saved = Number(localStorage.getItem("agy-pop:bg-color-index"));
+    return Number.isFinite(saved) && saved >= 0 && saved < BG_THEMES.length ? saved : 0;
+  });
+
+  const soundRef = useRef(soundEnabled);
+  soundRef.current = soundEnabled;
+  const seenIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    invoke<CardView[]>("get_cards").then(setCards).catch(() => {});
+    const applyCards = (next: CardView[]) => {
+      const newlyArrived = next.filter((c) => !seenIdsRef.current.has(c.request_id));
+      seenIdsRef.current = new Set(next.map((c) => c.request_id));
+      if (soundRef.current && newlyArrived.length > 0) {
+        const hasApproval = newlyArrived.some((c) => c.kind === "approval");
+        playChime(hasApproval ? "approval" : "completion");
+      }
+      setCards(next);
+    };
+
+    invoke<CardView[]>("get_cards").then(applyCards).catch(() => {});
     const unlisten = listen<CardView[]>("cards-updated", (event) => {
-      setCards(event.payload);
+      applyCards(event.payload);
     });
     return () => {
       unlisten.then((fn) => fn()).catch(() => {});
     };
   }, []);
+
+  const toggleSound = () => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      localStorage.setItem("agy-pop:sound-enabled", String(next));
+      return next;
+    });
+  };
+
+  const cycleTheme = () => {
+    setThemeIndex((prev) => {
+      const next = (prev + 1) % BG_THEMES.length;
+      localStorage.setItem("agy-pop:bg-color-index", String(next));
+      return next;
+    });
+  };
 
   const handleResolve = (
     requestId: string,
@@ -195,24 +298,55 @@ export function App() {
     invoke("dismiss_completion", { requestId }).catch(() => {});
   };
 
+  const activeTheme = BG_THEMES[themeIndex];
+
   return (
-    <main className="deck">
-      {cards.map((card) =>
-        card.kind === "approval" ? (
-          <ApprovalCard
-            key={card.request_id}
-            card={card}
-            onResolve={handleResolve}
-          />
-        ) : (
-          <CompletionCard
-            key={card.request_id}
-            card={card}
-            onDismiss={handleDismiss}
-          />
-        ),
+    <div
+      className="overlay-root"
+      style={{ "--card-bg": activeTheme.hex } as React.CSSProperties}
+    >
+      <main className="deck">
+        {cards.map((card) =>
+          card.kind === "approval" ? (
+            <ApprovalCard
+              key={card.request_id}
+              card={card}
+              onResolve={handleResolve}
+            />
+          ) : (
+            <CompletionCard
+              key={card.request_id}
+              card={card}
+              onDismiss={handleDismiss}
+            />
+          ),
+        )}
+      </main>
+
+      {cards.length > 0 && (
+        <div className="floating-controls">
+          <button
+            className={`round-btn ${soundEnabled ? "round-btn--active" : ""}`}
+            onClick={toggleSound}
+            title={soundEnabled ? "Mute notification sound" : "Unmute notification sound"}
+            aria-label="Toggle notification sound"
+          >
+            <SpeakerIcon muted={!soundEnabled} />
+          </button>
+          <button
+            className="round-btn round-btn--theme"
+            onClick={cycleTheme}
+            title={`Background: ${activeTheme.name} (${activeTheme.hex})`}
+            aria-label="Toggle popup background color"
+          >
+            <span
+              className="color-dot"
+              style={{ backgroundColor: activeTheme.hex }}
+            />
+          </button>
+        </div>
       )}
-    </main>
+    </div>
   );
 }
 

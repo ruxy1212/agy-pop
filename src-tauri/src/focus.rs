@@ -145,6 +145,20 @@ fn title_matches_folder(title: &str, folder: &str) -> bool {
         || t.contains(&format!(" {f} "))
 }
 
+/// Returns `true` if `target` is currently the active foreground OS window.
+#[cfg(windows)]
+pub fn is_window_foreground(target: &WindowTarget) -> bool {
+    unsafe extern "system" {
+        fn GetForegroundWindow() -> isize;
+    }
+    unsafe { GetForegroundWindow() == target.hwnd }
+}
+
+#[cfg(not(windows))]
+pub fn is_window_foreground(_target: &WindowTarget) -> bool {
+    false
+}
+
 /// Bring a positively identified window to the foreground.
 #[cfg(windows)]
 pub fn focus_window(target: &WindowTarget) -> bool {

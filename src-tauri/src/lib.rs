@@ -6,6 +6,8 @@ pub mod ipc;
 pub mod server;
 
 use std::sync::{Arc, Mutex};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, State};
 
 use crate::contract::UserAction;
@@ -41,7 +43,10 @@ fn position_bottom_right(window: &tauri::WebviewWindow) {
         let margin = 16_i32;
         let x = area.position.x + (area.size.width as i32) - (outer.width as i32) - margin;
         let y = area.position.y + (area.size.height as i32) - (outer.height as i32) - margin;
-        let _ = window.set_position(PhysicalPosition::new(x.max(area.position.x), y.max(area.position.y)));
+        let _ = window.set_position(PhysicalPosition::new(
+            x.max(area.position.x),
+            y.max(area.position.y),
+        ));
     }
 }
 
@@ -95,10 +100,48 @@ fn dismiss_completion(app: AppHandle, state: State<'_, ManagedState>, request_id
     }
 }
 
+fn setup_tray(app: &AppHandle, state: Arc<Mutex<PopState>>) -> tauri::Result<()> {
+    let toggle_item = MenuItem::with_id(app, "toggle_pause", "Pause Popups", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&toggle_item, &quit_item])?;
+
+    let toggle_clone = toggle_item.clone();
+    let mut builder = TrayIconBuilder::new()
+        .menu(&menu)
+        .tooltip("agy-pop")
+        .on_menu_event(move |app, event| match event.id.as_ref() {
+            "toggle_pause" => {
+                let paused = {
+                    let mut guard = state.lock().unwrap();
+                    let next = !guard.is_paused();
+                    guard.set_paused(next);
+                    next
+                };
+                let label = if paused {
+                    "Resume Popups"
+                } else {
+                    "Pause Popups"
+                };
+                let _ = toggle_clone.set_text(label);
+            }
+            "quit" => {
+                app.exit(0);
+            }
+            _ => {}
+        });
+
+    if let Some(icon) = app.default_window_icon().cloned() {
+        builder = builder.icon(icon);
+    }
+    builder.build(app)?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let pop_state = Arc::new(Mutex::new(PopState::new(ipc_file_path())));
     let cleanup_state = Arc::clone(&pop_state);
+    let tray_state = Arc::clone(&pop_state);
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -114,6 +157,7 @@ pub fn run() {
             });
             start_ipc_server(Arc::clone(&pop_state), notifier)
                 .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
+            setup_tray(app.handle(), tray_state)?;
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_focusable(false);
                 let _ = window.hide();
