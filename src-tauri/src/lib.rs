@@ -12,6 +12,7 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, State};
 
 use crate::contract::UserAction;
 use crate::focus::focus_window;
+use crate::hookcfg::{hook_exe_path, hooks_json_path, install_at, status_at, uninstall_at};
 use crate::ipc::ipc_file_path;
 use crate::server::{start_ipc_server, CardView, PopState, UiNotifier};
 
@@ -100,12 +101,36 @@ fn dismiss_completion(app: AppHandle, state: State<'_, ManagedState>, request_id
     }
 }
 
+fn auto_install_hooks() {
+    if let (Ok(hooks_path), Ok(exe)) = (hooks_json_path(), hook_exe_path())
+        && exe.exists()
+    {
+        let _ = install_at(&hooks_path, &exe);
+    }
+}
+
+fn hooks_are_installed() -> bool {
+    if let (Ok(hooks_path), Ok(exe)) = (hooks_json_path(), hook_exe_path()) {
+        return status_at(&hooks_path, &exe)
+            .map(|s| s.installed)
+            .unwrap_or(false);
+    }
+    false
+}
+
 fn setup_tray(app: &AppHandle, state: Arc<Mutex<PopState>>) -> tauri::Result<()> {
     let toggle_item = MenuItem::with_id(app, "toggle_pause", "Pause Popups", true, None::<&str>)?;
+    let initial_hook_label = if hooks_are_installed() {
+        "Uninstall Antigravity Hooks"
+    } else {
+        "Install Antigravity Hooks"
+    };
+    let hooks_item = MenuItem::with_id(app, "toggle_hooks", initial_hook_label, true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&toggle_item, &quit_item])?;
+    let menu = Menu::with_items(app, &[&toggle_item, &hooks_item, &quit_item])?;
 
     let toggle_clone = toggle_item.clone();
+    let hooks_clone = hooks_item.clone();
     let mut builder = TrayIconBuilder::new()
         .menu(&menu)
         .tooltip("agy-pop")
@@ -123,6 +148,17 @@ fn setup_tray(app: &AppHandle, state: Arc<Mutex<PopState>>) -> tauri::Result<()>
                     "Pause Popups"
                 };
                 let _ = toggle_clone.set_text(label);
+            }
+            "toggle_hooks" => {
+                if let (Ok(hooks_path), Ok(exe)) = (hooks_json_path(), hook_exe_path()) {
+                    if hooks_are_installed() {
+                        if uninstall_at(&hooks_path).is_ok() {
+                            let _ = hooks_clone.set_text("Install Antigravity Hooks");
+                        }
+                    } else if exe.exists() && install_at(&hooks_path, &exe).is_ok() {
+                        let _ = hooks_clone.set_text("Uninstall Antigravity Hooks");
+                    }
+                }
             }
             "quit" => {
                 app.exit(0);
@@ -157,6 +193,7 @@ pub fn run() {
             });
             start_ipc_server(Arc::clone(&pop_state), notifier)
                 .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
+            auto_install_hooks();
             setup_tray(app.handle(), tray_state)?;
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_focusable(false);
