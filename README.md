@@ -24,14 +24,28 @@ agy → PreToolUse / Stop hooks (agy-pop-hook) ⇄ localhost IPC ⇄ Tauri app (
 - **Fail-safe & private:** Localhost IPC is restricted to a per-session token in `%LOCALAPPDATA%\agy-pop\ipc.json`. If `agy-pop` is closed, paused, or times out, pending requests safely fall back to Antigravity's terminal prompt—never silently approving.
 - **Headless-safe:** `agy -p` / `--print` sessions are detected and never held.
 
-## Development & Installation
+## Installation
 
-### Prerequisites
+### Option 1: Download the Installer (Recommended)
+
+No Rust, Node.js, or terminal setup required.
+
+1. Download the latest Windows installer (`agy-pop_*_x64-setup.exe`) from the **[GitHub Releases page](https://github.com/ruxy1212/agy-pop/releases)**.
+2. Double-click the installer to install `agy-pop`. *(If Windows SmartScreen appears, click **More info → Run anyway**.)*
+3. Launch **agy-pop**. It will run in the system tray and automatically register its Antigravity hook in `~/.gemini/config/hooks.json`.
+
+You can pause popups or uninstall the hook anytime directly from the **agy-pop** system tray icon.
+
+---
+
+### Option 2: Build & Run from Source (Developers)
+
+#### Prerequisites
 - [Rust](https://www.rust-lang.org/) toolchain
 - [Node.js](https://nodejs.org/) + [pnpm](https://pnpm.io/)
 - Antigravity CLI (`agy`)
 
-### Run in Development
+#### Run in Development
 ```powershell
 pnpm install
 cargo build --manifest-path src-tauri\Cargo.toml --bin agy-pop-hook
@@ -39,7 +53,7 @@ cargo build --manifest-path src-tauri\Cargo.toml --bin agy-pop-hook
 pnpm tauri dev
 ```
 
-### Permanent Production Setup (Windows)
+#### Build a Standalone Release Locally
 ```powershell
 pnpm tauri build
 cargo build --release --manifest-path src-tauri\Cargo.toml --bin agy-pop-hook
