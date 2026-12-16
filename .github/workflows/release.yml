@@ -33,15 +33,6 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build bundled hook binary
-        run: |
-          New-Item -ItemType Directory -Force src-tauri/binaries | Out-Null
-          if (-not (Test-Path src-tauri/binaries/agy-pop-hook-x86_64-pc-windows-msvc.exe)) {
-            New-Item -ItemType File -Force src-tauri/binaries/agy-pop-hook-x86_64-pc-windows-msvc.exe | Out-Null
-          }
-          cargo build --release --manifest-path src-tauri/Cargo.toml --bin agy-pop-hook
-          Copy-Item -Force src-tauri/target/release/agy-pop-hook.exe src-tauri/binaries/agy-pop-hook-x86_64-pc-windows-msvc.exe
-
       - name: Run Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
