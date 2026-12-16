@@ -38,7 +38,7 @@ You can pause popups or uninstall the hook anytime directly from the **agy-pop**
 
 ---
 
-### Option 2: Build & Run from Source (Developers)
+### Option 2: Build & Run from Source Code (Developers)
 
 #### Prerequisites
 - [Rust](https://www.rust-lang.org/) toolchain
