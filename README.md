@@ -74,6 +74,7 @@ Launch `%LOCALAPPDATA%\Programs\agy-pop\agy-pop.exe` (optionally add a shortcut 
 - **Cross-platform support:** Full window-focusing and packaging for macOS and Linux (Wayland/X11).
 - **Exact multi-window targeting:** Optional lightweight VS Code extension to register individual window IDs when multiple windows share the same workspace name.
 - **Richer diffs & customization:** Inline syntax-highlighted diffs for `edit_file`, configurable card placement, and custom notification sounds.
+- include `ask_question` events.
 
 ## Contributing
 
