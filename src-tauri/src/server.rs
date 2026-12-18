@@ -34,8 +34,10 @@ pub enum CardView {
         conversation_id: String,
         cwd: String,
         last_user_input: Option<String>,
+        final_output: Option<String>,
         termination_reason: Option<String>,
         created_at_ms: u64,
+        can_open_terminal: bool,
     },
 }
 
@@ -57,6 +59,7 @@ struct PendingApproval {
 pub struct PopState {
     cards: Vec<CardView>,
     pending: HashMap<String, PendingApproval>,
+    completion_targets: HashMap<String, WindowTarget>,
     ipc_path: PathBuf,
     paused: bool,
 }
@@ -66,6 +69,7 @@ impl PopState {
         Self {
             cards: Vec::new(),
             pending: HashMap::new(),
+            completion_targets: HashMap::new(),
             ipc_path,
             paused: false,
         }
@@ -98,7 +102,11 @@ impl PopState {
         self.cards.push(card);
     }
 
-    fn insert_completion(&mut self, card: CardView) {
+    fn insert_completion(&mut self, card: CardView, target: Option<WindowTarget>) {
+        let id = card.request_id().to_string();
+        if let Some(t) = target {
+            self.completion_targets.insert(id, t);
+        }
         self.cards.push(card);
     }
 
@@ -107,6 +115,11 @@ impl PopState {
         self.pending
             .get_mut(request_id)
             .and_then(|entry| entry.target.take())
+    }
+
+    /// Take the window target for a completion card (before dismissing).
+    pub fn take_completion_target(&mut self, request_id: &str) -> Option<WindowTarget> {
+        self.completion_targets.remove(request_id)
     }
 
     /// Resolve a pending approval at most once and remove its card.
@@ -125,6 +138,7 @@ impl PopState {
         let before = self.cards.len();
         self.cards.retain(|c| c.request_id() != request_id);
         self.pending.remove(request_id);
+        self.completion_targets.remove(request_id);
         self.cards.len() != before
     }
 
@@ -319,24 +333,31 @@ fn handle_client(
             request_id,
             conversation_id,
             cwd,
+            workspace_paths,
             last_user_input,
+            final_output,
             termination_reason,
+            origin,
             ..
         } => {
             if state.lock().unwrap().is_paused() {
                 return;
             }
+            let target = resolve_window_target(&origin, &cwd, &workspace_paths);
+            let can_open_terminal = target.is_some();
             let card = CardView::Completion {
                 request_id,
                 conversation_id,
                 cwd,
                 last_user_input,
+                final_output,
                 termination_reason,
                 created_at_ms: now_ms(),
+                can_open_terminal,
             };
             let snapshot = {
                 let mut guard = state.lock().unwrap();
-                guard.insert_completion(card);
+                guard.insert_completion(card, target);
                 guard.cards()
             };
             notifier.on_cards_changed(snapshot);

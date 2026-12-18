@@ -12,7 +12,8 @@ type ToolContext =
       target?: string;
       replacement?: string;
       edits_json?: unknown;
-    };
+    }
+  | { kind: "ask_question"; questions: string[] };
 
 type CardView =
   | {
@@ -32,8 +33,10 @@ type CardView =
       conversation_id: string;
       cwd: string;
       last_user_input?: string;
+      final_output?: string;
       termination_reason?: string;
       created_at_ms: number;
+      can_open_terminal: boolean;
     };
 
 const APPROVE_COOLDOWN_MS = 600;
@@ -174,17 +177,31 @@ function ApprovalCard({
             )}
           </>
         )}
+
+        {card.context.kind === "ask_question" && (
+          <div className="card__summary card__summary--scrollable">
+            {card.context.questions.length > 0
+              ? card.context.questions.map((q, i) => (
+                  <div key={i} className="question-item">
+                    {card.context.questions.length > 1 ? `${i + 1}. ${q}` : q}
+                  </div>
+                ))
+              : "Antigravity is asking a question in the terminal."}
+          </div>
+        )}
       </div>
 
       <footer className="card__actions">
-        <button
-          className="btn btn--approve"
-          disabled={!armed}
-          onClick={() => onResolve(card.request_id, "approve")}
-          title={armed ? "Approve this request once" : "Wait a moment..."}
-        >
-          Approve
-        </button>
+        {card.context.kind !== "ask_question" && (
+          <button
+            className="btn btn--approve"
+            disabled={!armed}
+            onClick={() => onResolve(card.request_id, "approve")}
+            title={armed ? "Approve this request once" : "Wait a moment..."}
+          >
+            Approve
+          </button>
+        )}
         {card.can_open_terminal && (
           <button
             className="btn btn--secondary"
@@ -198,7 +215,7 @@ function ApprovalCard({
           onClick={() => onResolve(card.request_id, "cancel")}
           title="Dismiss popup and leave prompt in terminal"
         >
-          Later
+          {card.context.kind === "ask_question" ? "Dismiss" : "Later"}
         </button>
       </footer>
     </article>
@@ -208,9 +225,11 @@ function ApprovalCard({
 function CompletionCard({
   card,
   onDismiss,
+  onOpenTerminal,
 }: {
   card: Extract<CardView, { kind: "completion" }>;
   onDismiss: (requestId: string) => void;
+  onOpenTerminal: (requestId: string) => void;
 }) {
   return (
     <article className="card card--completion">
@@ -221,11 +240,19 @@ function CompletionCard({
         </span>
       </header>
       <div className="card__body">
-        <div className="card__summary">
-          {card.last_user_input || "Antigravity finished its turn."}
+        <div className="card__summary card__summary--scrollable">
+          {card.final_output || card.last_user_input || "Antigravity finished its turn."}
         </div>
       </div>
       <footer className="card__actions">
+        {card.can_open_terminal && (
+          <button
+            className="btn btn--secondary"
+            onClick={() => onOpenTerminal(card.request_id)}
+          >
+            Open terminal
+          </button>
+        )}
         <button
           className="btn btn--ghost"
           onClick={() => onDismiss(card.request_id)}
@@ -298,6 +325,10 @@ export function App() {
     invoke("dismiss_completion", { requestId }).catch(() => {});
   };
 
+  const handleOpenCompletionTerminal = (requestId: string) => {
+    invoke("open_completion_terminal", { requestId }).catch(() => {});
+  };
+
   const activeTheme = BG_THEMES[themeIndex];
 
   return (
@@ -318,6 +349,7 @@ export function App() {
               key={card.request_id}
               card={card}
               onDismiss={handleDismiss}
+              onOpenTerminal={handleOpenCompletionTerminal}
             />
           ),
         )}

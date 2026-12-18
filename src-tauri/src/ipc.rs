@@ -54,6 +54,9 @@ pub enum ToolContext {
         #[serde(skip_serializing_if = "Option::is_none")]
         edits_json: Option<serde_json::Value>,
     },
+    AskQuestion {
+        questions: Vec<String>,
+    },
 }
 
 /// Payload sent from `agy-pop-hook` to the Tauri app over local IPC.
@@ -86,6 +89,8 @@ pub enum IpcRequest {
         workspace_paths: Vec<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         last_user_input: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        final_output: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         termination_reason: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]

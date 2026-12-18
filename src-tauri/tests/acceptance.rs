@@ -146,10 +146,16 @@ fn acceptance_suite_end_to_end() {
             false,
         );
         assert_eq!(out, "{}");
-        let cards = state.lock().unwrap().cards();
-        assert_eq!(cards.len(), 1);
-        assert!(matches!(cards[0], CardView::Completion { .. }));
-        let req_id = cards[0].request_id().to_string();
+        let mut completion_id = None;
+        for _ in 0..50 {
+            let cards = state.lock().unwrap().cards();
+            if let Some(CardView::Completion { request_id, .. }) = cards.first() {
+                completion_id = Some(request_id.clone());
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        let req_id = completion_id.expect("completion card did not appear");
         assert!(state.lock().unwrap().remove_card(&req_id));
         assert!(state.lock().unwrap().is_empty());
     }

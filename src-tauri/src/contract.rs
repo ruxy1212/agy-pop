@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 /// Tools intercepted by `PreToolUse` for interactive desktop approval.
 /// Verified on `agy` 1.5.30 during Phase 0.
-pub const INTERCEPTED_TOOLS: &[&str] = &["run_command", "write_file", "edit_file"];
+pub const INTERCEPTED_TOOLS: &[&str] = &["run_command", "write_file", "edit_file", "ask_question"];
 
 /// Returns `true` if the tool should be held for desktop approval.
 pub fn is_intercepted_tool(tool_name: &str) -> bool {
@@ -115,7 +115,7 @@ mod tests {
         assert!(is_intercepted_tool("run_command"));
         assert!(is_intercepted_tool("write_file"));
         assert!(is_intercepted_tool("edit_file"));
+        assert!(is_intercepted_tool("ask_question"));
         assert!(!is_intercepted_tool("read_file"));
-        assert!(!is_intercepted_tool("ask_question"));
     }
 }

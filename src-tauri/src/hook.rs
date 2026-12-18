@@ -216,8 +216,69 @@ fn extract_tool_context(tool_name: &str, args: &serde_json::Value) -> Option<Too
                 edits_json,
             })
         }
+        "ask_question" => {
+            let questions = args
+                .get("questions")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|q| {
+                            q.get("question")
+                                .and_then(|s| s.as_str())
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty())
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            Some(ToolContext::AskQuestion { questions })
+        }
         _ => None,
     }
+}
+
+/// Extract the latest final LLM response text from `transcript.jsonl` (tail-read for speed).
+fn extract_final_llm_output(transcript_path: Option<&str>) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let path = transcript_path.filter(|p| !p.trim().is_empty())?;
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    const MAX_TAIL_BYTES: u64 = 128 * 1024;
+    if len > MAX_TAIL_BYTES {
+        let _ = file.seek(SeekFrom::Start(len - MAX_TAIL_BYTES));
+    }
+    let mut buf = Vec::new();
+    file.read_to_end(&mut buf).ok()?;
+    let text = String::from_utf8_lossy(&buf);
+
+    for line in text.lines().rev() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+            continue;
+        };
+        if val.get("type").and_then(|v| v.as_str()) != Some("PLANNER_RESPONSE") {
+            continue;
+        }
+        if val.get("tool_calls").is_some() {
+            continue;
+        }
+        if let Some(content) = val.get("content").and_then(|v| v.as_str()) {
+            let clean = content.trim();
+            if !clean.is_empty() {
+                const MAX_CHARS: usize = 2000;
+                if clean.chars().count() > MAX_CHARS {
+                    let truncated: String = clean.chars().take(MAX_CHARS).collect();
+                    return Some(format!("{truncated}..."));
+                }
+                return Some(clean.to_string());
+            }
+        }
+    }
+    None
 }
 
 /// Process a hook invocation and return the stdout string to print to Antigravity.
@@ -281,6 +342,7 @@ pub fn handle_hook_input(
         "Stop" => {
             // Only notify when the turn is genuinely idle/finished.
             if payload.fully_idle == Some(true) {
+                let final_output = extract_final_llm_output(payload.transcript_path.as_deref());
                 let req = IpcRequest::TurnFinished {
                     token: String::new(),
                     request_id: make_request_id(None),
@@ -288,6 +350,7 @@ pub fn handle_hook_input(
                     cwd: payload.cwd.unwrap_or_default(),
                     workspace_paths: payload.workspace_paths,
                     last_user_input: payload.last_user_input,
+                    final_output,
                     termination_reason: payload.termination_reason,
                     transcript_path: payload.transcript_path,
                     origin,

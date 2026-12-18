@@ -56,6 +56,15 @@ fn get_cards(state: State<'_, ManagedState>) -> Vec<CardView> {
     state.0.lock().unwrap().cards()
 }
 
+fn emit_and_hide_if_empty(app: &AppHandle, snapshot: &[CardView]) {
+    let _ = app.emit("cards-updated", snapshot);
+    if snapshot.is_empty()
+        && let Some(window) = app.get_webview_window("main")
+    {
+        let _ = window.hide();
+    }
+}
+
 #[tauri::command]
 fn resolve_approval(
     app: AppHandle,
@@ -78,12 +87,7 @@ fn resolve_approval(
         guard.resolve_approval(&request_id, action);
         guard.cards()
     };
-    let _ = app.emit("cards-updated", &snapshot);
-    if snapshot.is_empty()
-        && let Some(window) = app.get_webview_window("main")
-    {
-        let _ = window.hide();
-    }
+    emit_and_hide_if_empty(&app, &snapshot);
 }
 
 #[tauri::command]
@@ -93,12 +97,21 @@ fn dismiss_completion(app: AppHandle, state: State<'_, ManagedState>, request_id
         guard.remove_card(&request_id);
         guard.cards()
     };
-    let _ = app.emit("cards-updated", &snapshot);
-    if snapshot.is_empty()
-        && let Some(window) = app.get_webview_window("main")
-    {
-        let _ = window.hide();
+    emit_and_hide_if_empty(&app, &snapshot);
+}
+
+#[tauri::command]
+fn open_completion_terminal(app: AppHandle, state: State<'_, ManagedState>, request_id: String) {
+    let target = state.0.lock().unwrap().take_completion_target(&request_id);
+    if let Some(ref win) = target {
+        focus_window(win);
     }
+    let snapshot = {
+        let mut guard = state.0.lock().unwrap();
+        guard.remove_card(&request_id);
+        guard.cards()
+    };
+    emit_and_hide_if_empty(&app, &snapshot);
 }
 
 fn auto_install_hooks() {
@@ -185,7 +198,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_cards,
             resolve_approval,
-            dismiss_completion
+            dismiss_completion,
+            open_completion_terminal
         ])
         .setup(move |app| {
             let notifier = Arc::new(TauriUiNotifier {
