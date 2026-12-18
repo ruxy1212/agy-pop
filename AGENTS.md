@@ -1,1 +1,1 @@
-DO NOT EVER AUTOMATICALLY RUN ANY npm/pnpm/yarn commands or install any package. Always write out the command for the owner to run manually. Always commit at reasonable steps using professional and standard commit messages. No "feat(phase-1): xxxxxx", use appropriate labels, feat/fix/chore/refactor/style/docs, etc, and keep the message short.
+DO NOT EVER AUTOMATICALLY RUN ANY npm/pnpm/yarn commands or install any package..
