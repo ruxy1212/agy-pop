@@ -214,6 +214,18 @@ pub fn read_endpoint_file(path: &Path) -> Option<IpcEndpoint> {
 /// and then wait up to `hold_timeout` for a single `Decision`.
 pub fn request_approval(
     endpoint_path: &Path,
+    req: IpcRequest,
+    hold_timeout: Duration,
+) -> HookDecision {
+    let tool_name = match &req {
+        IpcRequest::Approval { tool_name, .. } => tool_name.clone(),
+        _ => String::new(),
+    };
+    request_approval_inner(endpoint_path, req, hold_timeout).for_tool(&tool_name)
+}
+
+fn request_approval_inner(
+    endpoint_path: &Path,
     mut req: IpcRequest,
     hold_timeout: Duration,
 ) -> HookDecision {

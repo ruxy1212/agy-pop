@@ -73,6 +73,19 @@ impl HookDecision {
         }
     }
 
+    /// Normalize a decision for a specific intercepted tool.
+    ///
+    /// `ask_question` is an interactive user prompt rather than a permission-gated
+    /// tool; returning `force_ask` causes `agy` to show a "grant permission" JSON
+    /// prompt instead of its numbered question UI, so map it to `Allow`.
+    pub fn for_tool(self, tool_name: &str) -> Self {
+        if tool_name == "ask_question" && matches!(self, HookDecision::ForceAsk { .. }) {
+            HookDecision::Allow
+        } else {
+            self
+        }
+    }
+
     /// Serialize to compact JSON for `agy` hook stdout.
     pub fn to_stdout_json(&self) -> String {
         serde_json::to_string(self).unwrap_or_else(|_| r#"{"decision":"force_ask"}"#.to_string())
@@ -108,6 +121,26 @@ mod tests {
             let decision = HookDecision::from_fallback(reason);
             assert!(matches!(decision, HookDecision::ForceAsk { .. }));
         }
+    }
+
+    #[test]
+    fn ask_question_never_returns_force_ask() {
+        assert_eq!(
+            HookDecision::from_user_action(UserAction::OpenTerminal).for_tool("ask_question"),
+            HookDecision::Allow
+        );
+        assert_eq!(
+            HookDecision::from_user_action(UserAction::Cancel).for_tool("ask_question"),
+            HookDecision::Allow
+        );
+        assert_eq!(
+            HookDecision::from_fallback(FallbackReason::HoldTimeout).for_tool("ask_question"),
+            HookDecision::Allow
+        );
+        assert!(matches!(
+            HookDecision::from_user_action(UserAction::Cancel).for_tool("run_command"),
+            HookDecision::ForceAsk { .. }
+        ));
     }
 
     #[test]
