@@ -1,6 +1,6 @@
 # agy-pop
 
-**agy-pop** is a lightweight, persistent Tauri desktop overlay for [Antigravity (`agy`)](https://antigravity.google) sessions. It surfaces sticky, always-on-top, overlapping popup cards for command approvals, file edits, and completed turns—without stealing keyboard focus from your editor or terminal.
+**agy-pop** is a lightweight, persistent Tauri desktop overlay for [Antigravity (`agy`)](https://antigravity.google) sessions. It surfaces sticky, always-on-top, overlapping popup cards for command approvals, file edits, interactive questions, and completed turns—without stealing keyboard focus from your editor or terminal.
 
 ## How It Works
 
@@ -9,14 +9,16 @@ agy → PreToolUse / Stop hooks (agy-pop-hook) ⇄ localhost IPC ⇄ Tauri app (
 ```
 
 - **Approve:** One-shot approval (`auto_approve`) for the current request only—never creates a persistent "always allow" rule, and still respects your explicit `permissions.deny` rules.
-- **Open Terminal:** Focuses the originating VS Code or standalone terminal window (when positively identified) and hands the request back to Antigravity's normal prompt (`force_ask`).
-- **Later:** Dismisses the popup without stealing focus and leaves the request at Antigravity's normal terminal prompt (`force_ask`).
-- **Turn Finished:** Displays a distinct completion card when `agy` finishes a turn (`Stop` with `fullyIdle: true`).
+- **Open Terminal:** Focuses the originating VS Code or standalone terminal window (when positively identified) and hands the request back to Antigravity's normal prompt (`force_ask`), or jumps straight back to the terminal after a turn finishes.
+- **Later / Dismiss:** Dismisses the popup without stealing focus and leaves the request at Antigravity's normal terminal prompt (`force_ask`).
+- **Turn Finished:** Displays a distinct completion card with the final assistant response (falling back to your prompt) when `agy` finishes a turn (`Stop` with `fullyIdle: true`).
 
 ## Key Features
 
 - **Non-focus-stealing overlay:** Appears at the bottom-right of your screen without interrupting typing.
-- **Smart foreground skip:** If the originating terminal or VS Code window is already active in the foreground, approvals pass straight to that terminal without popping up a card.
+- **Smart foreground skip:** If the originating terminal or VS Code window is already active in the foreground, approvals and turn-finished notifications pass straight through without popping up a card.
+- **Interactive question alerts (`ask_question`):** Surfaces **Open terminal** and **Dismiss** cards when `agy` prompts you with a multiple-choice question.
+- **Completion summaries & terminal jump:** **Turn Finished** cards preview the latest LLM output with a slim scrollable view and an **Open terminal** button.
 - **Sticky overlapping deck:** Concurrent `agy` sessions stack cleanly and expand on hover.
 - **Accidental-click protection:** `Approve` has a brief `600ms` cooldown when a card first arrives.
 - **Sound & theme toggles:** Bottom-left round controls let you mute/unmute arrival chimes and cycle through 9 dark card background colors (`#272E3C`, `#1C1C1E`, `#2C2C2E`, `#000000`, `#16222E`, `#14261C`, `#2A1730`, `#2E1D14`, `#0F2529`).
@@ -74,6 +76,7 @@ Launch `%LOCALAPPDATA%\Programs\agy-pop\agy-pop.exe` (optionally add a shortcut 
 - **Cross-platform support:** Full window-focusing and packaging for macOS and Linux (Wayland/X11).
 - **Exact multi-window targeting:** Optional lightweight VS Code extension to register individual window IDs when multiple windows share the same workspace name.
 - **Richer diffs & customization:** Inline syntax-highlighted diffs for `edit_file`, configurable card placement, and custom notification sounds.
+- **Direct `ask_question` replies:** Answer multiple-choice prompts directly from the popup if Antigravity hooks add structured response support.
 
 ## Contributing
 

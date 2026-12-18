@@ -344,6 +344,9 @@ fn handle_client(
                 return;
             }
             let target = resolve_window_target(&origin, &cwd, &workspace_paths);
+            if target.as_ref().is_some_and(is_window_foreground) {
+                return;
+            }
             let can_open_terminal = target.is_some();
             let card = CardView::Completion {
                 request_id,
