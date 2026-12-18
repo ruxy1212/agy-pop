@@ -83,3 +83,7 @@ Launch `%LOCALAPPDATA%\Programs\agy-pop\agy-pop.exe` (optionally add a shortcut 
 Issues and pull requests are welcome!
 - Found a bug or an `agy` edge case? Open an issue with your `agy --version` and OS details.
 - Want to add a feature or platform support? Fork the repo, run `cargo test --manifest-path src-tauri\Cargo.toml` and `pnpm build`, and open a PR.
+
+## License
+
+Licensed under the [GNU General Public License v3.0 (GPL-3.0)](LICENSE).
