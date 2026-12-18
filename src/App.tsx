@@ -181,9 +181,9 @@ function ApprovalCard({
         {card.context.kind === "ask_question" && (
           <div className="card__summary card__summary--scrollable">
             {card.context.questions.length > 0
-              ? card.context.questions.map((q, i) => (
+              ? card.context.questions.map((q, i, arr) => (
                   <div key={i} className="question-item">
-                    {card.context.questions.length > 1 ? `${i + 1}. ${q}` : q}
+                    {arr.length > 1 ? `${i + 1}. ${q}` : q}
                   </div>
                 ))
               : "Antigravity is asking a question in the terminal."}
