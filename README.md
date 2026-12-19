@@ -2,6 +2,8 @@
 
 **agy-pop** is a lightweight, persistent Tauri desktop overlay for [Antigravity (`agy`)](https://antigravity.google) sessions. It surfaces sticky, always-on-top, overlapping popup cards for command approvals, file edits, interactive questions, and completed turns—without stealing keyboard focus from your editor or terminal.
 
+https://github.com/user-attachments/assets/d1bfd045-35f3-4c7f-818a-54687538937a
+
 ## How It Works
 
 ```text
