@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { Markdown } from "./Markdown";
 import "./App.css";
 
 type ToolContext =
@@ -40,6 +41,8 @@ type CardView =
     };
 
 const APPROVE_COOLDOWN_MS = 600;
+const STACK_PEEK_PX = 40;
+const BASE_Z_INDEX = 1000;
 
 const BG_THEMES = [
   { hex: "#272E3C", name: "Slate Blue-Gray" },
@@ -241,7 +244,9 @@ function CompletionCard({
       </header>
       <div className="card__body">
         <div className="card__summary card__summary--scrollable">
-          {card.final_output || card.last_user_input || "Antigravity finished its turn."}
+          <Markdown
+            text={card.final_output || card.last_user_input || "Antigravity finished its turn."}
+          />
         </div>
       </div>
       <footer className="card__actions">
@@ -266,6 +271,7 @@ function CompletionCard({
 
 export function App() {
   const [cards, setCards] = useState<CardView[]>([]);
+  const [frontHeight, setFrontHeight] = useState<number>(0);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
     return localStorage.getItem("agy-pop:sound-enabled") !== "false";
   });
@@ -277,6 +283,28 @@ export function App() {
   const soundRef = useRef(soundEnabled);
   soundRef.current = soundEnabled;
   const seenIdsRef = useRef<Set<string>>(new Set());
+  const frontCardRef = useRef<HTMLDivElement | null>(null);
+  const frontCardId = cards[0]?.request_id ?? null;
+
+  useEffect(() => {
+    const el = frontCardRef.current;
+    if (!el || !frontCardId) {
+      setFrontHeight(0);
+      return;
+    }
+
+    const measure = () => {
+      const nextHeight = Math.ceil(el.getBoundingClientRect().height);
+      if (nextHeight > 0) {
+        setFrontHeight(nextHeight);
+      }
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [frontCardId]);
 
   useEffect(() => {
     const applyCards = (next: CardView[]) => {
@@ -337,22 +365,32 @@ export function App() {
       style={{ "--card-bg": activeTheme.hex } as React.CSSProperties}
     >
       <main className="deck">
-        {cards.map((card) =>
-          card.kind === "approval" ? (
-            <ApprovalCard
+        {cards.map((card, index) => {
+          const isFront = index === 0;
+          const slotStyle: React.CSSProperties = {
+            zIndex: BASE_Z_INDEX - index,
+            height: !isFront && frontHeight > 0 ? `${frontHeight + index * STACK_PEEK_PX}px` : undefined,
+          };
+
+          return (
+            <div
               key={card.request_id}
-              card={card}
-              onResolve={handleResolve}
-            />
-          ) : (
-            <CompletionCard
-              key={card.request_id}
-              card={card}
-              onDismiss={handleDismiss}
-              onOpenTerminal={handleOpenCompletionTerminal}
-            />
-          ),
-        )}
+              ref={isFront ? frontCardRef : undefined}
+              className={`card-slot ${isFront ? "card-slot--front" : "card-slot--behind"}`}
+              style={slotStyle}
+            >
+              {card.kind === "approval" ? (
+                <ApprovalCard card={card} onResolve={handleResolve} />
+              ) : (
+                <CompletionCard
+                  card={card}
+                  onDismiss={handleDismiss}
+                  onOpenTerminal={handleOpenCompletionTerminal}
+                />
+              )}
+            </div>
+          );
+        })}
       </main>
 
       {cards.length > 0 && (
