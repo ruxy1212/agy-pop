@@ -11,7 +11,7 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, State};
 
 use crate::contract::UserAction;
-use crate::focus::focus_window;
+use crate::focus::{apply_window_region, focus_window, WindowRegionRect};
 use crate::hookcfg::{hook_exe_path, hooks_json_path, install_at, status_at, uninstall_at};
 use crate::ipc::ipc_file_path;
 use crate::server::{start_ipc_server, CardView, PopState, UiNotifier};
@@ -54,6 +54,18 @@ fn position_bottom_right(window: &tauri::WebviewWindow) {
 #[tauri::command]
 fn get_cards(state: State<'_, ManagedState>) -> Vec<CardView> {
     state.0.lock().unwrap().cards()
+}
+
+#[tauri::command]
+fn set_window_region(app: AppHandle, rects: Vec<WindowRegionRect>) {
+    if let Some(window) = app.get_webview_window("main") {
+        #[cfg(windows)]
+        if let Ok(hwnd) = window.hwnd() {
+            apply_window_region(hwnd.0 as isize, &rects);
+        }
+        #[cfg(not(windows))]
+        let _ = (window, rects);
+    }
 }
 
 fn emit_and_hide_if_empty(app: &AppHandle, snapshot: &[CardView]) {
@@ -197,6 +209,7 @@ pub fn run() {
         .manage(ManagedState(Arc::clone(&pop_state)))
         .invoke_handler(tauri::generate_handler![
             get_cards,
+            set_window_region,
             resolve_approval,
             dismiss_completion,
             open_completion_terminal

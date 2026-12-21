@@ -283,6 +283,7 @@ export function App() {
   const soundRef = useRef(soundEnabled);
   soundRef.current = soundEnabled;
   const seenIdsRef = useRef<Set<string>>(new Set());
+  const overlayRef = useRef<HTMLDivElement | null>(null);
   const frontCardRef = useRef<HTMLDivElement | null>(null);
   const frontCardId = cards[0]?.request_id ?? null;
 
@@ -305,6 +306,63 @@ export function App() {
     observer.observe(el);
     return () => observer.disconnect();
   }, [frontCardId]);
+
+  useEffect(() => {
+    const root = overlayRef.current;
+    if (!root) return;
+
+    let rafId: number | null = null;
+
+    const sendRegion = () => {
+      rafId = null;
+      if (cards.length === 0) {
+        invoke("set_window_region", { rects: [] }).catch(() => {});
+        return;
+      }
+
+      const dpr = window.devicePixelRatio || 1;
+      const nodes = root.querySelectorAll<HTMLElement>(".card-slot, .round-btn");
+      const rects = Array.from(nodes)
+        .map((node) => {
+          const r = node.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) return null;
+          const isButton = node.classList.contains("round-btn");
+          const pad = isButton ? 1 : 0;
+          const x = Math.floor((r.left - pad) * dpr);
+          const y = Math.floor((r.top - pad) * dpr);
+          const width = Math.ceil((r.width + pad * 2) * dpr);
+          const height = Math.ceil((r.height + pad * 2) * dpr);
+          const radius = isButton
+            ? Math.ceil(Math.min(width, height) / 2)
+            : Math.round(12 * dpr);
+          return { x, y, width, height, radius };
+        })
+        .filter((r): r is NonNullable<typeof r> => r !== null);
+
+      invoke("set_window_region", { rects }).catch(() => {});
+    };
+
+    const scheduleSync = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(sendRegion);
+    };
+
+    scheduleSync();
+
+    const observer = new ResizeObserver(scheduleSync);
+    root.querySelectorAll<HTMLElement>(".card-slot, .round-btn").forEach((el) => {
+      observer.observe(el);
+    });
+    window.addEventListener("resize", scheduleSync);
+
+    return () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+      observer.disconnect();
+      window.removeEventListener("resize", scheduleSync);
+    };
+  }, [cards, frontHeight]);
 
   useEffect(() => {
     const applyCards = (next: CardView[]) => {
@@ -361,6 +419,7 @@ export function App() {
 
   return (
     <div
+      ref={overlayRef}
       className="overlay-root"
       style={{ "--card-bg": activeTheme.hex } as React.CSSProperties}
     >

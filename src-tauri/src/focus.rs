@@ -1,6 +1,19 @@
 use std::path::Path;
 
+use serde::Deserialize;
+
 use crate::ipc::OriginMetadata;
+
+/// Physical-pixel shape (in window client coordinates) used to mask the overlay
+/// window so transparent areas are natively click-through on Windows.
+#[derive(Debug, Clone, Deserialize)]
+pub struct WindowRegionRect {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub radius: i32,
+}
 
 /// Positively identified OS window that can be brought to the foreground.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -206,6 +219,69 @@ pub fn focus_window(target: &WindowTarget) -> bool {
 pub fn focus_window(_target: &WindowTarget) -> bool {
     false
 }
+
+/// Apply a composite Win32 HRGN mask to `hwnd` so only the given physical-pixel
+/// rects receive mouse input and everything else passes straight through to the OS.
+#[cfg(windows)]
+pub fn apply_window_region(hwnd: isize, rects: &[WindowRegionRect]) {
+    const RGN_OR: i32 = 2;
+
+    unsafe extern "system" {
+        fn CreateRectRgn(x1: i32, y1: i32, x2: i32, y2: i32) -> isize;
+        fn CreateRoundRectRgn(x1: i32, y1: i32, x2: i32, y2: i32, w: i32, h: i32) -> isize;
+        fn CreateEllipticRgn(x1: i32, y1: i32, x2: i32, y2: i32) -> isize;
+        fn CombineRgn(hrgn_dst: isize, hrgn_src1: isize, hrgn_src2: isize, i_mode: i32) -> i32;
+        fn SetWindowRgn(hwnd: isize, hrgn: isize, b_redraw: i32) -> i32;
+        fn DeleteObject(ho: isize) -> i32;
+    }
+
+    unsafe {
+        let combined = CreateRectRgn(0, 0, 0, 0);
+        if combined == 0 {
+            return;
+        }
+
+        for r in rects {
+            if r.width <= 0 || r.height <= 0 {
+                continue;
+            }
+            let x1 = r.x;
+            let y1 = r.y;
+            let x2 = r.x.saturating_add(r.width);
+            let y2 = r.y.saturating_add(r.height);
+            let diameter = r.radius.saturating_mul(2).min(r.width).min(r.height);
+
+            let part = if r.radius > 0 && r.width == r.height && diameter >= r.width {
+                // +1 accounts for GDI excluding the bottom-right pixel row/col.
+                CreateEllipticRgn(x1, y1, x2.saturating_add(1), y2.saturating_add(1))
+            } else if r.radius > 0 {
+                CreateRoundRectRgn(
+                    x1,
+                    y1,
+                    x2.saturating_add(1),
+                    y2.saturating_add(1),
+                    diameter,
+                    diameter,
+                )
+            } else {
+                CreateRectRgn(x1, y1, x2, y2)
+            };
+
+            if part != 0 {
+                CombineRgn(combined, combined, part, RGN_OR);
+                DeleteObject(part);
+            }
+        }
+
+        // On success, the OS takes ownership of `combined`; do not delete it.
+        if SetWindowRgn(hwnd, combined, 1) == 0 {
+            DeleteObject(combined);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn apply_window_region(_hwnd: isize, _rects: &[WindowRegionRect]) {}
 
 #[cfg(windows)]
 fn enumerate_visible_windows() -> Vec<VisibleWindow> {
