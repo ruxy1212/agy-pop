@@ -15,6 +15,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -36,6 +38,35 @@ jobs:
       - name: Run Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
+      - name: Generate changelog
+        id: changelog
+        shell: bash
+        run: |
+          CURR_TAG="${GITHUB_REF_NAME}"
+          PREV_TAG="$(git describe --tags --abbrev=0 --match 'v*' "${CURR_TAG}^" 2>/dev/null || true)"
+
+          {
+            echo "body<<EOF"
+            echo "Download \`agy-pop_*_x64-setup.exe\` and run the installer. On first launch, \`agy-pop\` automatically installs its Antigravity hook."
+            echo ""
+            echo "## What's Changed"
+            echo ""
+            if [ -n "$PREV_TAG" ]; then
+              NOTES="$(git log --no-merges --pretty=format:"- %s" "${PREV_TAG}..${CURR_TAG}")"
+              if [ -n "$NOTES" ]; then
+                echo "$NOTES"
+              else
+                echo "- No code changes recorded."
+              fi
+              echo ""
+              echo "**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${PREV_TAG}...${CURR_TAG}"
+            else
+              git log --no-merges --pretty=format:"- %s" "${CURR_TAG}"
+              echo ""
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Build and publish Tauri release
         uses: tauri-apps/tauri-action@v0
         env:
@@ -43,6 +74,6 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "agy-pop ${{ github.ref_name }}"
-          releaseBody: "Download `agy-pop_*_x64-setup.exe` and run the installer. On first launch, `agy-pop` automatically installs its Antigravity hook."
+          releaseBody: ${{ steps.changelog.outputs.body }}
           releaseDraft: true
           prerelease: false
