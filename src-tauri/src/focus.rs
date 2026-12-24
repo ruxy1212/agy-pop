@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use serde::Deserialize;
 
 use crate::ipc::OriginMetadata;
@@ -144,10 +142,10 @@ fn primary_folder_name(cwd: &str, workspace_paths: &[String]) -> Option<String> 
         .map(|s| s.as_str())
         .filter(|s| !s.is_empty())
         .unwrap_or(cwd);
-    Path::new(candidate)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .filter(|s| !s.is_empty())
+    candidate
+        .rsplit(['/', '\\'])
+        .find(|s| !s.is_empty())
+        .map(|s| s.to_string())
 }
 
 fn title_matches_folder(title: &str, folder: &str) -> bool {
