@@ -73,9 +73,30 @@ Launch `%LOCALAPPDATA%\Programs\agy-pop\agy-pop.exe` (optionally add a shortcut 
 & "$env:LOCALAPPDATA\Programs\agy-pop\agy-pop-hook.exe" uninstall
 ```
 
+## macOS (Experimental)
+
+Experimental universal macOS builds (`agy-pop_*_universal.dmg`, Apple Silicon & Intel, macOS 13+) are built alongside Windows releases when available. They are **unsigned and untested on real Mac hardware**.
+
+- **First launch (Gatekeeper):** Because the `.dmg` is not notarized by Apple, macOS will block it on first open. Go to **System Settings → Privacy & Security → Open Anyway**, or run:
+  ```bash
+  xattr -cr /Applications/agy-pop.app
+  ```
+- **What works:**
+  - Menu bar icon (no Dock icon), pause/resume, install/uninstall hooks, quit
+  - Localhost IPC server and hook registration in `~/.gemini/config/hooks.json`
+  - Sticky overlapping popup cards, Markdown rendering, Approve / Later / Dismiss, sound chime, and background theme switcher
+- **What's still left out on macOS:**
+  - **Click-through transparent areas:** the full `440×640` overlay region still intercepts clicks/hovers underneath (Win32 `SetWindowRgn` is Windows-only).
+  - **Open terminal & smart foreground skip:** macOS window enumeration, foreground detection, and terminal targeting are not yet implemented.
+  - **Headless `agy -p` / `--print` detection:** process-chain and command-line inspection is currently Windows-only.
+  - **Full-screen Spaces & native template tray icon:** floating over macOS full-screen apps and monochrome menu bar template icons are not yet configured.
+  - **Code signing & notarization:** requires an Apple Developer account.
+
+*(If you test the macOS build, please open an issue with your macOS version, chip, and whether `agy-pop-hook` was bundled inside `/Applications/agy-pop.app/Contents/MacOS/`.)*
+
 ## Future & Roadmap
 
-- **Cross-platform support:** Full window-focusing and packaging for macOS and Linux (Wayland/X11).
+- **Full macOS & Linux parity:** native macOS click-through (`set_ignore_cursor_events`), window targeting/foreground detection, headless detection, and Linux (Wayland/X11) support.
 - **Exact multi-window targeting:** Optional lightweight VS Code extension to register individual window IDs when multiple windows share the same workspace name.
 - **Richer diffs & customization:** Inline syntax-highlighted diffs for `edit_file`, configurable card placement, and custom notification sounds.
 - **Direct `ask_question` replies:** Answer multiple-choice prompts directly from the popup if Antigravity hooks add structured response support.

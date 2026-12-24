@@ -215,6 +215,9 @@ pub fn run() {
             open_completion_terminal
         ])
         .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
             let notifier = Arc::new(TauriUiNotifier {
                 app: app.handle().clone(),
             });

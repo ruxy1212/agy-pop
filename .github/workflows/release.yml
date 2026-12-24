@@ -47,7 +47,9 @@ jobs:
 
           {
             echo "body<<EOF"
-            echo "Download \`agy-pop_*_x64-setup.exe\` and run the installer. On first launch, \`agy-pop\` automatically installs its Antigravity hook."
+            echo "Download \`agy-pop_*_x64-setup.exe\` for Windows and run the installer. On first launch, \`agy-pop\` automatically installs its Antigravity hook."
+            echo ""
+            echo "**macOS (experimental):** If attached, download \`agy-pop_*_universal.dmg\` (Apple Silicon & Intel, macOS 13+). Unsigned build — on first launch use **System Settings → Privacy & Security → Open Anyway**, or run \`xattr -cr /Applications/agy-pop.app\`. Click-through transparent areas, **Open terminal** / foreground auto-skip, and headless \`agy -p\` detection are not yet implemented on macOS."
             echo ""
             echo "## What's Changed"
             echo ""
@@ -77,3 +79,59 @@ jobs:
           releaseBody: ${{ steps.changelog.outputs.body }}
           releaseDraft: true
           prerelease: false
+
+  release-macos:
+    name: Release (macOS experimental)
+    needs: release-windows
+    continue-on-error: true
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build and attach experimental macOS DMG
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "agy-pop ${{ github.ref_name }}"
+          releaseDraft: true
+          prerelease: false
+          args: --target universal-apple-darwin --bundles dmg --no-sign
+
+      - name: Check bundled hook binary
+        shell: bash
+        run: |
+          APP_DIR="src-tauri/target/universal-apple-darwin/release/bundle/macos/agy-pop.app/Contents/MacOS"
+          if [ -d "$APP_DIR" ]; then
+            echo "Contents of $APP_DIR:"
+            ls -la "$APP_DIR"
+            if [ ! -f "$APP_DIR/agy-pop-hook" ]; then
+              echo "::warning::agy-pop-hook was not bundled inside Contents/MacOS/; hook auto-install may not find it on macOS."
+            fi
+          else
+            echo "::notice::App bundle directory not found at $APP_DIR"
+          fi
