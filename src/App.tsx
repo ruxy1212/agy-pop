@@ -40,6 +40,12 @@ type CardView =
       can_open_terminal: boolean;
     };
 
+type UpdateInfo = {
+  version: string;
+  release_url: string;
+  windows_asset_url?: string | null;
+};
+
 const APPROVE_COOLDOWN_MS = 600;
 const STACK_PEEK_PX = 40;
 const BASE_Z_INDEX = 1000;
@@ -272,6 +278,8 @@ function CompletionCard({
 export function App() {
   const [cards, setCards] = useState<CardView[]>([]);
   const [frontHeight, setFrontHeight] = useState<number>(0);
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
+  const [updating, setUpdating] = useState<boolean>(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
     return localStorage.getItem("agy-pop:sound-enabled") !== "false";
   });
@@ -321,18 +329,22 @@ export function App() {
       }
 
       const dpr = window.devicePixelRatio || 1;
-      const nodes = root.querySelectorAll<HTMLElement>(".card-slot, .round-btn");
+      const nodes = root.querySelectorAll<HTMLElement>(
+        ".card-slot, .round-btn, .update-pill",
+      );
       const rects = Array.from(nodes)
         .map((node) => {
           const r = node.getBoundingClientRect();
           if (r.width <= 0 || r.height <= 0) return null;
-          const isButton = node.classList.contains("round-btn");
-          const pad = isButton ? 1 : 0;
+          const isControl =
+            node.classList.contains("round-btn") ||
+            node.classList.contains("update-pill");
+          const pad = isControl ? 1 : 0;
           const x = Math.floor((r.left - pad) * dpr);
           const y = Math.floor((r.top - pad) * dpr);
           const width = Math.ceil((r.width + pad * 2) * dpr);
           const height = Math.ceil((r.height + pad * 2) * dpr);
-          const radius = isButton
+          const radius = isControl
             ? Math.ceil(Math.min(width, height) / 2)
             : Math.round(12 * dpr);
           return { x, y, width, height, radius };
@@ -350,9 +362,11 @@ export function App() {
     scheduleSync();
 
     const observer = new ResizeObserver(scheduleSync);
-    root.querySelectorAll<HTMLElement>(".card-slot, .round-btn").forEach((el) => {
-      observer.observe(el);
-    });
+    root
+      .querySelectorAll<HTMLElement>(".card-slot, .round-btn, .update-pill")
+      .forEach((el) => {
+        observer.observe(el);
+      });
     window.addEventListener("resize", scheduleSync);
 
     return () => {
@@ -362,7 +376,7 @@ export function App() {
       observer.disconnect();
       window.removeEventListener("resize", scheduleSync);
     };
-  }, [cards, frontHeight]);
+  }, [cards, frontHeight, availableUpdate]);
 
   useEffect(() => {
     const applyCards = (next: CardView[]) => {
@@ -379,10 +393,27 @@ export function App() {
     const unlisten = listen<CardView[]>("cards-updated", (event) => {
       applyCards(event.payload);
     });
+
+    invoke<UpdateInfo | null>("get_available_update")
+      .then((info) => {
+        if (info) setAvailableUpdate(info);
+      })
+      .catch(() => {});
+    const unlistenUpdate = listen<UpdateInfo>("update-available", (event) => {
+      setAvailableUpdate(event.payload);
+    });
+
     return () => {
       unlisten.then((fn) => fn()).catch(() => {});
+      unlistenUpdate.then((fn) => fn()).catch(() => {});
     };
   }, []);
+
+  const handleUpdate = () => {
+    if (!availableUpdate || updating) return;
+    setUpdating(true);
+    invoke("trigger_update").catch(() => setUpdating(false));
+  };
 
   const toggleSound = () => {
     setSoundEnabled((prev) => {
@@ -473,6 +504,16 @@ export function App() {
               style={{ backgroundColor: activeTheme.hex }}
             />
           </button>
+          {availableUpdate && (
+            <button
+              className="update-pill"
+              disabled={updating}
+              onClick={handleUpdate}
+              title={`Update agy-pop to v${availableUpdate.version}`}
+            >
+              {updating ? "Updating..." : `Update to v${availableUpdate.version}`}
+            </button>
+          )}
         </div>
       )}
     </div>
