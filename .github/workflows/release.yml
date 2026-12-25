@@ -111,6 +111,18 @@ jobs:
       - name: Run Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
+      - name: Build universal agy-pop-hook binary
+        shell: bash
+        run: |
+          cargo build --release --manifest-path src-tauri/Cargo.toml --bin agy-pop-hook --target aarch64-apple-darwin
+          cargo build --release --manifest-path src-tauri/Cargo.toml --bin agy-pop-hook --target x86_64-apple-darwin
+          mkdir -p src-tauri/target/universal-apple-darwin/release
+          lipo -create \
+            -output src-tauri/target/universal-apple-darwin/release/agy-pop-hook \
+            src-tauri/target/aarch64-apple-darwin/release/agy-pop-hook \
+            src-tauri/target/x86_64-apple-darwin/release/agy-pop-hook
+          chmod +x src-tauri/target/universal-apple-darwin/release/agy-pop-hook
+
       - name: Build and attach experimental macOS DMG
         uses: tauri-apps/tauri-action@v0
         env:
